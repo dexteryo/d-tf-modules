@@ -55,6 +55,18 @@ resource "aws_vpc_security_group_egress_rule" "https" {
   tags              = var.tags
 }
 
+resource "aws_vpc_security_group_egress_rule" "extra_connect_port" {
+  for_each = { for pair in setproduct(var.egress_ipv4_cidrs, var.extra_connect_ports) : "${pair[0]}:${pair[1]}" => { cidr = pair[0], port = pair[1] } }
+
+  security_group_id = aws_security_group.this.id
+  description       = "TLS on port ${each.value.port} to the proxied destinations"
+  ip_protocol       = "tcp"
+  from_port         = each.value.port
+  to_port           = each.value.port
+  cidr_ipv4         = each.value.cidr
+  tags              = var.tags
+}
+
 resource "aws_instance" "this" {
   ami                         = data.aws_ssm_parameter.ami.value
   instance_type               = var.instance_type
@@ -67,8 +79,9 @@ resource "aws_instance" "this" {
   user_data_replace_on_change = true
 
   user_data = templatefile("${path.module}/templates/user-data.sh.tftpl", {
-    proxy_port      = var.proxy_port
-    allowed_domains = var.allowed_domains
+    proxy_port          = var.proxy_port
+    allowed_domains     = var.allowed_domains
+    extra_connect_ports = var.extra_connect_ports
   })
 
   metadata_options {

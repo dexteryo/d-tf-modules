@@ -123,6 +123,48 @@ run "allowed_domains_limit_the_destinations" {
   }
 }
 
+run "extra_connect_ports_open_squid_and_the_security_group" {
+  command = apply
+
+  variables {
+    extra_connect_ports = [9090]
+  }
+
+  assert {
+    condition     = strcontains(aws_instance.this.user_data, "acl SSL_ports port 443 9090")
+    error_message = "extra_connect_ports must join 443 in the squid SSL_ports list."
+  }
+
+  assert {
+    condition     = length(aws_vpc_security_group_egress_rule.extra_connect_port) == length(var.egress_ipv4_cidrs) && alltrue([for rule in aws_vpc_security_group_egress_rule.extra_connect_port : rule.from_port == 9090 && rule.to_port == 9090 && rule.ip_protocol == "tcp"])
+    error_message = "Each extra port needs an egress rule to every given range."
+  }
+
+  assert {
+    condition     = toset([for rule in aws_vpc_security_group_egress_rule.extra_connect_port : rule.cidr_ipv4]) == toset(var.egress_ipv4_cidrs)
+    error_message = "Extra-port egress goes only to the given ranges."
+  }
+}
+
+run "no_extra_ports_by_default" {
+  command = apply
+
+  assert {
+    condition     = strcontains(aws_instance.this.user_data, "acl SSL_ports port 443\n") && length(aws_vpc_security_group_egress_rule.extra_connect_port) == 0
+    error_message = "By default squid and the security group allow port 443 only."
+  }
+}
+
+run "rejects_443_as_an_extra_port" {
+  command = plan
+
+  variables {
+    extra_connect_ports = [443]
+  }
+
+  expect_failures = [var.extra_connect_ports]
+}
+
 run "rejects_an_x86_instance_type" {
   command = plan
 
