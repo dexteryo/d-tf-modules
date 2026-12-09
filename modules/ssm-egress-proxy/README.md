@@ -5,7 +5,7 @@ A private HTTPS proxy on one Graviton instance. Its traffic leaves through the s
 ## Owns
 
 - `aws_instance` named `<name>-<environment>-<name_suffix>` (suffix `egress-proxy` by default), Amazon Linux 2023 arm64, `t4g.micro` by default, without a public IP.
-- squid, installed at boot, listening on `127.0.0.1:<proxy_port>` (3128 by default). It accepts only `CONNECT` to port 443, so it tunnels HTTPS without reading it, caches nothing and drops `Via` and `X-Forwarded-For`. With `allowed_domains` it refuses every other destination.
+- squid, installed at boot, listening on `127.0.0.1:<proxy_port>` (3128 by default). It accepts only `CONNECT` to port 443 (plus any `extra_connect_ports`), so it tunnels HTTPS without reading it, caches nothing and drops `Via` and `X-Forwarded-For`. With `allowed_domains` it refuses every other destination.
 - A security group with no ingress rule and one HTTPS egress rule per range in `egress_ipv4_cidrs`.
 - An instance role with `AmazonSSMManagedInstanceCore`, and its instance profile.
 
@@ -49,7 +49,8 @@ open -na "Google Chrome" --args --user-data-dir="$HOME/.chrome-proxy" --proxy-se
 - `t4g.micro` (1 GiB) is the smallest type that works. On a `t4g.nano` (512 MiB) the `dnf upgrade` at boot runs out of memory, the SSM agent stops answering, and sessions hang at Connecting.
 - Any destination is allowed until you set `allowed_domains`. A browser reading a partner's documentation also loads fonts and scripts from other hosts, so an allowlist that is too tight breaks those pages.
 - The AMI is read once. A new Amazon Linux release does not replace the instance; it runs `dnf upgrade` at every boot. To move to a new AMI, apply with `-replace` on `aws_instance.this`.
-- Changing `proxy_port` or `allowed_domains` changes the user data and replaces the instance.
+- Changing `proxy_port`, `allowed_domains` or `extra_connect_ports` changes the user data and replaces the instance.
+- `extra_connect_ports` opens each port in squid and in the security group, to every range in `egress_ipv4_cidrs`. Without `allowed_domains`, that lets the proxy tunnel to any host on those ports, so pair a new port with a domain list where you can.
 
 ## Left out on purpose
 
@@ -59,7 +60,7 @@ open -na "Google Chrome" --args --user-data-dir="$HOME/.chrome-proxy" --proxy-se
 
 ## Tests
 
-`terraform test` with `mock_provider "aws"` covers naming and tags, the private, IMDSv2-only, encrypted instance, the SSM-only role, HTTPS-only egress to the given ranges, the port-forward command, the squid configuration with and without `allowed_domains`, and the instance type, port, domain and egress validations.
+`terraform test` with `mock_provider "aws"` covers naming and tags, the private, IMDSv2-only, encrypted instance, the SSM-only role, HTTPS-only egress to the given ranges (and each extra port when set), the port-forward command, the squid configuration with and without `allowed_domains`, and the instance type, port, domain and egress validations.
 
 ## Example
 
