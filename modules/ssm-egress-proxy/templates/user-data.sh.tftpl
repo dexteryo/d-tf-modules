@@ -6,7 +6,7 @@ dnf install -y squid
 
 cat > /etc/squid/squid.conf <<'CONF'
 http_port 127.0.0.1:${proxy_port}
-acl SSL_ports port 443
+acl SSL_ports port ${join(" ", concat([443], extra_connect_ports))}
 acl CONNECT method CONNECT
 %{ if length(allowed_domains) > 0 ~}
 acl allowed_destinations dstdomain ${join(" ", allowed_domains)}

@@ -83,3 +83,14 @@ variable "allowed_domains" {
     error_message = "allowed_domains must be lower-case host names, optionally with a leading dot."
   }
 }
+
+variable "extra_connect_ports" {
+  description = "Ports besides 443 that squid may tunnel to, each opened in the security group to the same egress_ipv4_cidrs. Use it for a partner that serves a websocket or API on a non-standard TLS port; empty keeps the proxy HTTPS-only"
+  type        = list(number)
+  default     = []
+
+  validation {
+    condition     = alltrue([for port in var.extra_connect_ports : port >= 1 && port <= 65535 && floor(port) == port && port != 443]) && length(distinct(var.extra_connect_ports)) == length(var.extra_connect_ports)
+    error_message = "extra_connect_ports must be distinct whole numbers from 1 to 65535, without 443, which is always allowed."
+  }
+}

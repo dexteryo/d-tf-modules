@@ -4,6 +4,10 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+### Added
+
+- `modules/ssm-egress-proxy`: `extra_connect_ports` (default `[]`) lets squid tunnel to ports besides 443 and opens each in the security group to the same `egress_ipv4_cidrs`. A web page that keeps a websocket on a non-standard TLS port (for example 9090) failed through the proxy, because squid answered `CONNECT` to that port with 403. The default keeps the proxy HTTPS-only.
+
 ## [0.9.1] - 2026-11-24
 
 ### Fixed
