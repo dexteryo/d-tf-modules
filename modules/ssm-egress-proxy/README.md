@@ -20,7 +20,7 @@ A private HTTPS proxy on one Graviton instance. Its traffic leaves through the s
 
 ```hcl
 module "egress_proxy" {
-  source = "git::ssh://git@github.com/dexteryo/d-tf-modules.git//modules/ssm-egress-proxy?ref=v0.9.1"
+  source = "git::ssh://git@github.com/dexteryo/d-tf-modules.git//modules/ssm-egress-proxy?ref=v0.10.0"
 
   name            = "ordering"
   environment     = "integration"
