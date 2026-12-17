@@ -4,6 +4,8 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-17
+
 ### Added
 
 - `modules/env-schedule`: `ec2_instances` (default `{}`) stops EC2 instances on `stop_schedule` and starts them with the databases, through `stop-ec2-<key>` and `start-ec2-<key>` schedules. The scheduler and operator roles may start and stop only the named instances, and the operator role can read instance state. With `kms_key_arn` set, both may also let EC2 create a decrypt grant for a volume on that key; without it, an instance whose volume is under a customer-managed key accepts the start call and falls back to stopped. The module now accepts instances alone. The operator workflow that replays the schedules ignores the new `ec2` kind until it learns it, so a manual start or stop does not include instances before then.
