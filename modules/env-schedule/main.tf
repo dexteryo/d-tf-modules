@@ -11,6 +11,9 @@ locals {
 
   database_arns = [for identifier in values(var.db_instances) : "arn:aws:rds:${local.region}:${local.account_id}:db:${identifier}"]
   service_arns  = [for service in values(var.ecs_services) : "arn:aws:ecs:${local.region}:${local.account_id}:service/${service.cluster_name}/${service.service_name}"]
+  instance_arns = [for instance in values(var.ec2_instances) : "arn:aws:ec2:${local.region}:${local.account_id}:instance/${instance.instance_id}"]
+
+  volume_key_arns = distinct([for instance in values(var.ec2_instances) : instance.kms_key_arn if instance.kms_key_arn != null])
 
   target_statements = concat(
     length(local.database_arns) == 0 ? [] : [{
@@ -25,6 +28,30 @@ locals {
       Action   = ["ecs:UpdateService"]
       Resource = local.service_arns
     }],
+    length(local.instance_arns) == 0 ? [] : [{
+      Sid      = "StopAndStartInstances"
+      Effect   = "Allow"
+      Action   = ["ec2:StartInstances", "ec2:StopInstances"]
+      Resource = local.instance_arns
+    }],
+    length(local.volume_key_arns) == 0 ? [] : [{
+      Sid      = "LetEc2DecryptVolumes"
+      Effect   = "Allow"
+      Action   = ["kms:CreateGrant"]
+      Resource = local.volume_key_arns
+      Condition = {
+        StringEquals = { "kms:ViaService" = "ec2.${local.region}.amazonaws.com" }
+        Bool         = { "kms:GrantIsForAWSResource" = "true" }
+        Null = {
+          "kms:EncryptionContextKeys" = "false"
+          "kms:GrantOperations"       = "false"
+        }
+        "ForAllValues:StringEquals" = {
+          "kms:EncryptionContextKeys" = ["aws:ebs:id"]
+          "kms:GrantOperations"       = ["Decrypt"]
+        }
+      }
+    }],
   )
 }
 
@@ -34,8 +61,8 @@ resource "aws_scheduler_schedule_group" "this" {
 
   lifecycle {
     precondition {
-      condition     = length(var.ecs_services) + length(var.db_instances) > 0
-      error_message = "At least one of ecs_services or db_instances must be set."
+      condition     = length(var.ecs_services) + length(var.db_instances) + length(var.ec2_instances) > 0
+      error_message = "At least one of ecs_services, db_instances or ec2_instances must be set."
     }
   }
 }
@@ -132,6 +159,56 @@ resource "aws_scheduler_schedule" "start_service" {
     arn      = "arn:aws:scheduler:::aws-sdk:ecs:updateService"
     role_arn = aws_iam_role.scheduler.arn
     input    = jsonencode({ Cluster = each.value.cluster_name, Service = each.value.service_name, DesiredCount = each.value.desired_count })
+
+    retry_policy {
+      maximum_event_age_in_seconds = 3600
+      maximum_retry_attempts       = 3
+    }
+  }
+}
+
+resource "aws_scheduler_schedule" "stop_instance" {
+  for_each = var.ec2_instances
+
+  name                         = "${local.full_name}-stop-ec2-${each.key}"
+  group_name                   = aws_scheduler_schedule_group.this.name
+  state                        = "ENABLED"
+  schedule_expression          = var.stop_schedule
+  schedule_expression_timezone = var.timezone
+
+  flexible_time_window {
+    mode = "OFF"
+  }
+
+  target {
+    arn      = "arn:aws:scheduler:::aws-sdk:ec2:stopInstances"
+    role_arn = aws_iam_role.scheduler.arn
+    input    = jsonencode({ InstanceIds = [each.value.instance_id] })
+
+    retry_policy {
+      maximum_event_age_in_seconds = 3600
+      maximum_retry_attempts       = 3
+    }
+  }
+}
+
+resource "aws_scheduler_schedule" "start_instance" {
+  for_each = var.ec2_instances
+
+  name                         = "${local.full_name}-start-ec2-${each.key}"
+  group_name                   = aws_scheduler_schedule_group.this.name
+  state                        = var.start_schedule == null ? "DISABLED" : "ENABLED"
+  schedule_expression          = var.start_schedule == null ? local.disabled_start_expression : var.start_schedule.databases
+  schedule_expression_timezone = var.timezone
+
+  flexible_time_window {
+    mode = "OFF"
+  }
+
+  target {
+    arn      = "arn:aws:scheduler:::aws-sdk:ec2:startInstances"
+    role_arn = aws_iam_role.scheduler.arn
+    input    = jsonencode({ InstanceIds = [each.value.instance_id] })
 
     retry_policy {
       maximum_event_age_in_seconds = 3600

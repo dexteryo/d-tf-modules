@@ -35,6 +35,12 @@ locals {
       Action   = ["ecs:DescribeServices"]
       Resource = local.service_arns
     }],
+    length(local.instance_arns) == 0 ? [] : [{
+      Sid      = "DescribeInstances"
+      Effect   = "Allow"
+      Action   = ["ec2:DescribeInstances"]
+      Resource = "*"
+    }],
   )
 }
 

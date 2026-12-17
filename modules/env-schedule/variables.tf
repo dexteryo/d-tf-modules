@@ -26,7 +26,7 @@ variable "timezone" {
 }
 
 variable "stop_schedule" {
-  description = "EventBridge Scheduler cron expression for stopping, for example cron(0 23 ? * MON-FRI *). Services scale to zero and databases stop at the same time"
+  description = "EventBridge Scheduler cron expression for stopping, for example cron(0 23 ? * MON-FRI *). Services scale to zero, and databases and EC2 instances stop, at the same time"
   type        = string
 
   validation {
@@ -36,7 +36,7 @@ variable "stop_schedule" {
 }
 
 variable "start_schedule" {
-  description = "Cron expressions for starting: databases first, services later, because a service cannot boot while its database is still starting (allow about 15 minutes). Null keeps the start schedules disabled, so the environment only starts when an operator starts it"
+  description = "Cron expressions for starting: databases first, together with any EC2 instances, services later, because a service cannot boot while its database is still starting (allow about 15 minutes). Null keeps the start schedules disabled, so the environment only starts when an operator starts it"
   type = object({
     databases = string
     services  = string
@@ -72,6 +72,25 @@ variable "db_instances" {
   validation {
     condition     = alltrue([for key, identifier in var.db_instances : can(regex("^[a-z0-9-]{1,16}$", key)) && can(regex("^[a-zA-Z][a-zA-Z0-9-]{0,62}$", identifier))])
     error_message = "db_instances keys must be 1 to 16 lower-case letters, digits or hyphens, and values must be DB instance identifiers."
+  }
+}
+
+variable "ec2_instances" {
+  description = "EC2 instances to stop and start, keyed by a short stable name. They start on start_schedule.databases. Set kms_key_arn when a customer-managed key encrypts the instance's volumes: without it the start call succeeds and the instance falls back to stopped"
+  type = map(object({
+    instance_id = string
+    kms_key_arn = optional(string)
+  }))
+  default = {}
+
+  validation {
+    condition     = alltrue([for key, instance in var.ec2_instances : can(regex("^[a-z0-9-]{1,16}$", key)) && can(regex("^i-([0-9a-f]{8}|[0-9a-f]{17})$", instance.instance_id))])
+    error_message = "ec2_instances keys must be 1 to 16 lower-case letters, digits or hyphens, and instance_id must be an EC2 instance ID such as i-1234567890abcdef0."
+  }
+
+  validation {
+    condition     = alltrue([for instance in values(var.ec2_instances) : instance.kms_key_arn == null ? true : can(regex("^arn:aws:kms:[a-z0-9-]+:[0-9]{12}:key/([0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|mrk-[0-9a-f]{32})$", instance.kms_key_arn))])
+    error_message = "ec2_instances kms_key_arn must be the ARN of a KMS key, not an alias, without wildcards."
   }
 }
 
