@@ -93,6 +93,7 @@ No modules.
 | [aws_iam_role_policy_attachment.ssm_core](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/iam_role_policy_attachment) | resource |
 | [aws_instance.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/instance) | resource |
 | [aws_security_group.this](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/security_group) | resource |
+| [aws_vpc_security_group_egress_rule.extra_connect_port](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
 | [aws_vpc_security_group_egress_rule.https](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/resources/vpc_security_group_egress_rule) | resource |
 | [aws_ssm_parameter.ami](https://registry.terraform.io/providers/hashicorp/aws/latest/docs/data-sources/ssm_parameter) | data source |
 
@@ -108,6 +109,7 @@ No modules.
 | vpc\_id | VPC the proxy runs in | `string` | n/a | yes |
 | allowed\_domains | Destinations the proxy may tunnel to, in squid dstdomain form (a leading dot matches subdomains, for example .example.com). Empty allows any host | `list(string)` | `[]` | no |
 | ami\_ssm\_parameter | Public SSM parameter that holds the Amazon Linux 2023 arm64 AMI ID | `string` | `"/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-arm64"` | no |
+| extra\_connect\_ports | Ports besides 443 that squid may tunnel to, each opened in the security group to the same egress\_ipv4\_cidrs. Use it for a partner that serves a websocket or API on a non-standard TLS port; empty keeps the proxy HTTPS-only | `list(number)` | `[]` | no |
 | instance\_type | Graviton instance type; the AMI is arm64. It needs at least 1 GiB of memory, because dnf upgrade at boot runs a t4g.nano (512 MiB) out of memory and stalls the SSM agent | `string` | `"t4g.micro"` | no |
 | name\_suffix | Optional last part of the name | `string` | `"egress-proxy"` | no |
 | proxy\_port | Port squid listens on, on the instance's loopback only | `number` | `3128` | no |

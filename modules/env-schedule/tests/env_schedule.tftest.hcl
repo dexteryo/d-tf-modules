@@ -326,3 +326,300 @@ run "invalid_timezone_is_refused" {
 
   expect_failures = [var.timezone]
 }
+
+run "instances_stop_and_start_with_named_schedules" {
+  command = apply
+
+  variables {
+    ec2_instances = {
+      proxy = { instance_id = "i-1234567890abcdef0" }
+    }
+  }
+
+  assert {
+    condition = (
+      aws_scheduler_schedule.stop_instance["proxy"].name == "ordering-integration-stop-ec2-proxy" &&
+      aws_scheduler_schedule.start_instance["proxy"].name == "ordering-integration-start-ec2-proxy"
+    )
+    error_message = "Instance schedules are named <group>-<stop|start>-ec2-<key>, which the operator workflow relies on."
+  }
+
+  assert {
+    condition = (
+      aws_scheduler_schedule.stop_instance["proxy"].target[0].arn == "arn:aws:scheduler:::aws-sdk:ec2:stopInstances" &&
+      aws_scheduler_schedule.start_instance["proxy"].target[0].arn == "arn:aws:scheduler:::aws-sdk:ec2:startInstances" &&
+      aws_scheduler_schedule.stop_instance["proxy"].target[0].input == "{\"InstanceIds\":[\"i-1234567890abcdef0\"]}" &&
+      aws_scheduler_schedule.start_instance["proxy"].target[0].input == "{\"InstanceIds\":[\"i-1234567890abcdef0\"]}"
+    )
+    error_message = "The targets must call ec2:stopInstances and ec2:startInstances with the one instance ID and nothing else."
+  }
+
+  assert {
+    condition     = aws_scheduler_schedule.stop_instance["proxy"].state == "ENABLED" && aws_scheduler_schedule.stop_instance["proxy"].schedule_expression == var.stop_schedule
+    error_message = "Instances stop on stop_schedule."
+  }
+
+  assert {
+    condition     = aws_scheduler_schedule.start_instance["proxy"].state == "DISABLED" && aws_scheduler_schedule.start_instance["proxy"].schedule_expression == "cron(0 0 1 1 ? *)"
+    error_message = "With no start_schedule the instance's start schedule must exist, disabled, with an expression that has future runs."
+  }
+
+  assert {
+    condition = alltrue([for schedule in concat(values(aws_scheduler_schedule.stop_instance), values(aws_scheduler_schedule.start_instance)) :
+      schedule.group_name == "ordering-integration" && schedule.schedule_expression_timezone == "Europe/Dublin" && schedule.target[0].role_arn == aws_iam_role.scheduler.arn
+    ])
+    error_message = "Instance schedules must sit in the group, read their cron in the given time zone and use the scheduler role."
+  }
+}
+
+run "instances_start_when_the_databases_start" {
+  command = apply
+
+  variables {
+    ec2_instances = {
+      proxy = { instance_id = "i-1234567890abcdef0" }
+    }
+    start_schedule = {
+      databases = "cron(40 7 ? * MON-FRI *)"
+      services  = "cron(55 7 ? * MON-FRI *)"
+    }
+  }
+
+  assert {
+    condition     = aws_scheduler_schedule.start_instance["proxy"].state == "ENABLED" && aws_scheduler_schedule.start_instance["proxy"].schedule_expression == "cron(40 7 ? * MON-FRI *)"
+    error_message = "Instances start on start_schedule.databases."
+  }
+}
+
+run "instances_alone_are_accepted" {
+  command = apply
+
+  variables {
+    ecs_services = {}
+    db_instances = {}
+    ec2_instances = {
+      proxy = { instance_id = "i-1234567890abcdef0" }
+    }
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role_policy.scheduler.policy).Statement == [
+      {
+        Sid      = "StopAndStartInstances"
+        Effect   = "Allow"
+        Action   = ["ec2:StartInstances", "ec2:StopInstances"]
+        Resource = ["arn:aws:ec2:eu-west-1:123456789012:instance/i-1234567890abcdef0"]
+      },
+    ]
+    error_message = "With instances alone, and no key, the scheduler may only start and stop those instances."
+  }
+}
+
+run "scheduler_and_operator_policies_name_each_instance_and_key_exactly" {
+  command = apply
+
+  variables {
+    ec2_instances = {
+      batch = { instance_id = "i-0abcdef1", kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/11111111-2222-3333-4444-555555555555" }
+      plain = { instance_id = "i-0fedcba9876543210" }
+      proxy = { instance_id = "i-1234567890abcdef0", kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/11111111-2222-3333-4444-555555555555" }
+      queue = { instance_id = "i-00000000000000001", kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/mrk-1234abcd12ab34cd56ef1234567890ab" }
+    }
+    operator = {
+      github_repository  = "example-org/example-app"
+      github_environment = "integration"
+      oidc_provider_arn  = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+    }
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role_policy.scheduler.policy).Statement == [
+      {
+        Sid      = "StopAndStartDatabases"
+        Effect   = "Allow"
+        Action   = ["rds:StartDBInstance", "rds:StopDBInstance"]
+        Resource = ["arn:aws:rds:eu-west-1:123456789012:db:ordering-integration-postgres"]
+      },
+      {
+        Sid      = "ScaleServices"
+        Effect   = "Allow"
+        Action   = ["ecs:UpdateService"]
+        Resource = ["arn:aws:ecs:eu-west-1:123456789012:service/ordering-integration/ordering-api-integration"]
+      },
+      {
+        Sid    = "StopAndStartInstances"
+        Effect = "Allow"
+        Action = ["ec2:StartInstances", "ec2:StopInstances"]
+        Resource = [
+          "arn:aws:ec2:eu-west-1:123456789012:instance/i-0abcdef1",
+          "arn:aws:ec2:eu-west-1:123456789012:instance/i-0fedcba9876543210",
+          "arn:aws:ec2:eu-west-1:123456789012:instance/i-1234567890abcdef0",
+          "arn:aws:ec2:eu-west-1:123456789012:instance/i-00000000000000001",
+        ]
+      },
+      {
+        Sid    = "LetEc2DecryptVolumes"
+        Effect = "Allow"
+        Action = ["kms:CreateGrant"]
+        Resource = [
+          "arn:aws:kms:eu-west-1:123456789012:key/11111111-2222-3333-4444-555555555555",
+          "arn:aws:kms:eu-west-1:123456789012:key/mrk-1234abcd12ab34cd56ef1234567890ab",
+        ]
+        Condition = {
+          StringEquals = { "kms:ViaService" = "ec2.eu-west-1.amazonaws.com" }
+          Bool         = { "kms:GrantIsForAWSResource" = "true" }
+          Null = {
+            "kms:EncryptionContextKeys" = "false"
+            "kms:GrantOperations"       = "false"
+          }
+          "ForAllValues:StringEquals" = {
+            "kms:EncryptionContextKeys" = ["aws:ebs:id"]
+            "kms:GrantOperations"       = ["Decrypt"]
+          }
+        }
+      },
+    ]
+    error_message = "The scheduler may start and stop exactly the given instances, and on their keys only let EC2 create a decrypt grant for a volume."
+  }
+
+  assert {
+    condition     = slice(jsondecode(aws_iam_role_policy.operator[0].policy).Statement, 0, 4) == jsondecode(aws_iam_role_policy.scheduler.policy).Statement
+    error_message = "The operator must get the scheduler's target statements, unchanged."
+  }
+
+  assert {
+    condition = [for statement in jsondecode(aws_iam_role_policy.operator[0].policy).Statement : statement if statement.Sid == "DescribeInstances"] == [
+      {
+        Sid      = "DescribeInstances"
+        Effect   = "Allow"
+        Action   = ["ec2:DescribeInstances"]
+        Resource = "*"
+      },
+    ]
+    error_message = "The operator must be able to read the instances' state."
+  }
+
+  assert {
+    condition     = [for statement in jsondecode(aws_iam_role_policy.operator[0].policy).Statement : statement.Sid if statement.Resource == "*"] == ["ListSchedules", "DescribeInstances"]
+    error_message = "Only the two actions without resource-level permissions may use a wildcard resource."
+  }
+}
+
+run "without_instances_the_operator_policy_is_unchanged" {
+  command = apply
+
+  variables {
+    operator = {
+      github_repository  = "example-org/example-app"
+      github_environment = "integration"
+      oidc_provider_arn  = "arn:aws:iam::123456789012:oidc-provider/token.actions.githubusercontent.com"
+    }
+  }
+
+  assert {
+    condition     = length(aws_scheduler_schedule.stop_instance) == 0 && length(aws_scheduler_schedule.start_instance) == 0
+    error_message = "Without instances there are no instance schedules."
+  }
+
+  assert {
+    condition = jsondecode(aws_iam_role_policy.operator[0].policy).Statement == [
+      {
+        Sid      = "StopAndStartDatabases"
+        Effect   = "Allow"
+        Action   = ["rds:StartDBInstance", "rds:StopDBInstance"]
+        Resource = ["arn:aws:rds:eu-west-1:123456789012:db:ordering-integration-postgres"]
+      },
+      {
+        Sid      = "ScaleServices"
+        Effect   = "Allow"
+        Action   = ["ecs:UpdateService"]
+        Resource = ["arn:aws:ecs:eu-west-1:123456789012:service/ordering-integration/ordering-api-integration"]
+      },
+      {
+        Sid      = "ListSchedules"
+        Effect   = "Allow"
+        Action   = ["scheduler:ListSchedules"]
+        Resource = "*"
+      },
+      {
+        Sid      = "ReadSchedules"
+        Effect   = "Allow"
+        Action   = ["scheduler:GetSchedule"]
+        Resource = "arn:aws:scheduler:eu-west-1:123456789012:schedule/ordering-integration/*"
+      },
+      {
+        Sid      = "DescribeDatabases"
+        Effect   = "Allow"
+        Action   = ["rds:DescribeDBInstances"]
+        Resource = ["arn:aws:rds:eu-west-1:123456789012:db:ordering-integration-postgres"]
+      },
+      {
+        Sid      = "DescribeServices"
+        Effect   = "Allow"
+        Action   = ["ecs:DescribeServices"]
+        Resource = ["arn:aws:ecs:eu-west-1:123456789012:service/ordering-integration/ordering-api-integration"]
+      },
+    ]
+    error_message = "A caller that passes no instance must get the operator policy it had before instances were supported."
+  }
+}
+
+run "long_instance_key_is_refused" {
+  command = plan
+
+  variables {
+    ec2_instances = {
+      "a-key-that-is-far-too-long" = { instance_id = "i-1234567890abcdef0" }
+    }
+  }
+
+  expect_failures = [var.ec2_instances]
+}
+
+run "malformed_instance_id_is_refused" {
+  command = plan
+
+  variables {
+    ec2_instances = {
+      proxy = { instance_id = "i-1234567890abcdef0/*" }
+    }
+  }
+
+  expect_failures = [var.ec2_instances]
+}
+
+run "wildcard_instance_id_is_refused" {
+  command = plan
+
+  variables {
+    ec2_instances = {
+      proxy = { instance_id = "*" }
+    }
+  }
+
+  expect_failures = [var.ec2_instances]
+}
+
+run "key_alias_arn_is_refused" {
+  command = plan
+
+  variables {
+    ec2_instances = {
+      proxy = { instance_id = "i-1234567890abcdef0", kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:alias/ordering" }
+    }
+  }
+
+  expect_failures = [var.ec2_instances]
+}
+
+run "wildcard_key_arn_is_refused" {
+  command = plan
+
+  variables {
+    ec2_instances = {
+      proxy = { instance_id = "i-1234567890abcdef0", kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/*" }
+    }
+  }
+
+  expect_failures = [var.ec2_instances]
+}

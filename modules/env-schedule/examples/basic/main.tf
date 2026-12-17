@@ -46,6 +46,13 @@ module "schedule" {
     main = "ordering-integration-postgres"
   }
 
+  ec2_instances = {
+    proxy = {
+      instance_id = "i-1234567890abcdef0"
+      kms_key_arn = "arn:aws:kms:eu-west-1:123456789012:key/11111111-2222-3333-4444-555555555555"
+    }
+  }
+
   operator = {
     github_repository  = "example-org/example-app"
     github_environment = "integration"
