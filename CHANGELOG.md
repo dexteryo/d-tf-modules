@@ -4,6 +4,10 @@ All notable changes to this repository are documented here. The format follows [
 
 ## [Unreleased]
 
+### Added
+
+- `modules/s3-bucket`: optional `expiration_days` (default `null`) expires current object versions after that many days; the existing `noncurrent_version_expiration_days` then removes them. It lets a bucket that holds personal data keep it for a fixed period and no longer. The plan fails when it is combined with `object_lock_retention_days`, because the module keeps locked versions forever and the data would outlive the expiry.
+
 ## [0.11.0] - 2026-12-17
 
 ### Added

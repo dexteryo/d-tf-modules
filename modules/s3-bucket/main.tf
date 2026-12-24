@@ -95,6 +95,14 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
 
     filter {}
 
+    dynamic "expiration" {
+      for_each = var.expiration_days == null ? [] : [var.expiration_days]
+
+      content {
+        days = expiration.value
+      }
+    }
+
     dynamic "noncurrent_version_expiration" {
       for_each = local.object_lock_enabled ? [] : [1]
 
@@ -109,6 +117,13 @@ resource "aws_s3_bucket_lifecycle_configuration" "this" {
   }
 
   depends_on = [aws_s3_bucket_versioning.this]
+
+  lifecycle {
+    precondition {
+      condition     = !(local.object_lock_enabled && var.expiration_days != null)
+      error_message = "expiration_days cannot be combined with object_lock_retention_days: locked versions are never removed, so the data would outlive the expiry."
+    }
+  }
 }
 
 resource "aws_s3_bucket_policy" "this" {
