@@ -67,6 +67,17 @@ variable "noncurrent_version_expiration_days" {
   }
 }
 
+variable "expiration_days" {
+  description = "Days before current object versions expire. Null keeps them. With versioning on, expiry leaves the object as a noncurrent version, which noncurrent_version_expiration_days then removes. Refused with Object Lock, which would keep the locked versions forever"
+  type        = number
+  default     = null
+
+  validation {
+    condition     = var.expiration_days == null || try(var.expiration_days >= 1, false)
+    error_message = "expiration_days must be null or at least 1."
+  }
+}
+
 variable "abort_incomplete_multipart_upload_days" {
   description = "Days after which an unfinished multipart upload is aborted"
   type        = number

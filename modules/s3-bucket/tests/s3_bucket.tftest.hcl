@@ -164,3 +164,52 @@ run "zero_day_lifecycle_settings_are_rejected" {
 
   expect_failures = [var.noncurrent_version_expiration_days, var.abort_incomplete_multipart_upload_days]
 }
+
+run "current_objects_never_expire_by_default" {
+  command = apply
+
+  assert {
+    condition     = length(aws_s3_bucket_lifecycle_configuration.this.rule[0].expiration) == 0
+    error_message = "Without expiration_days current objects are kept."
+  }
+}
+
+run "current_objects_expire_after_expiration_days" {
+  command = apply
+
+  variables {
+    expiration_days                    = 365
+    noncurrent_version_expiration_days = 1
+  }
+
+  assert {
+    condition     = one(aws_s3_bucket_lifecycle_configuration.this.rule[0].expiration).days == 365
+    error_message = "Current objects must expire after expiration_days."
+  }
+
+  assert {
+    condition     = one(aws_s3_bucket_lifecycle_configuration.this.rule[0].noncurrent_version_expiration).noncurrent_days == 1
+    error_message = "The expired versions must still be removed by the noncurrent rule."
+  }
+}
+
+run "zero_day_expiration_is_rejected" {
+  command = plan
+
+  variables {
+    expiration_days = 0
+  }
+
+  expect_failures = [var.expiration_days]
+}
+
+run "expiration_with_object_lock_is_rejected" {
+  command = plan
+
+  variables {
+    expiration_days            = 365
+    object_lock_retention_days = 3
+  }
+
+  expect_failures = [aws_s3_bucket_lifecycle_configuration.this]
+}

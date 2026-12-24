@@ -93,6 +93,7 @@ No modules.
 | append\_account\_id | Append the account ID to the name. Bucket names are global, so this keeps the same module call valid in every account | `bool` | `true` | no |
 | cloudfront\_distribution\_arn | Distribution allowed to read objects through origin access control. Null for buckets CloudFront never serves | `string` | `null` | no |
 | environment | Deployment environment, for example integration or production. Leave empty for a bucket shared by all environments | `string` | `""` | no |
+| expiration\_days | Days before current object versions expire. Null keeps them. With versioning on, expiry leaves the object as a noncurrent version, which noncurrent\_version\_expiration\_days then removes. Refused with Object Lock, which would keep the locked versions forever | `number` | `null` | no |
 | name\_suffix | Optional last part of the name, for example documents or uploads when one workload has several buckets | `string` | `""` | no |
 | noncurrent\_version\_expiration\_days | Days before superseded object versions expire. Ignored while Object Lock is on, because locked versions cannot be removed | `number` | `90` | no |
 | object\_lock\_retention\_days | Compliance-mode Object Lock default retention in days. Null leaves Object Lock off. Compliance mode cannot be shortened or removed by anyone, including the account root, so keep it short outside production | `number` | `null` | no |
